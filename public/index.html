@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DoppelPay — Monthly Staff Salaries & Bills Reminder System</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon">₹</div>
+        <div>
+          <h1>DoppelPay Reminders</h1>
+          <p class="subtitle">Monthly Staff Salaries (Cook, Cleaner, Driver, Dog-Walker) &amp; Utility Bills (Rent, Electricity)</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span id="sseStatus" class="status-pill status-connecting">
+          <span class="dot"></span> Connecting Stream...
+        </span>
+        <button id="globalNotifyBtn" class="btn btn-accent">
+          <span class="btn-icon">🔔</span> Schedule Notification (3s)
+        </button>
+        <button id="addReminderBtn" class="btn btn-primary">+ Add Reminder</button>
+        <button id="resetDataBtn" class="btn btn-ghost" title="Reset to hardcoded defaults">Reset Defaults</button>
+      </div>
+    </header>
+
+    <div id="countdownBanner" class="countdown-banner hidden">
+      <div class="countdown-left">
+        <span class="spinner"></span>
+        <span id="countdownText">Notification scheduled on backend... delivering in 3.0s</span>
+      </div>
+      <span id="countdownJobId" class="mono-tag"></span>
+    </div>
+
+    <section class="summary-grid" id="summaryGrid">
+      <div class="kpi-card">
+        <span class="kpi-label">Total Monthly Outflow</span>
+        <strong class="kpi-value" id="kpiTotal">₹0</strong>
+        <span class="kpi-meta" id="kpiCycle">Cycle —</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Pending To Pay</span>
+        <strong class="kpi-value text-warn" id="kpiPending">₹0</strong>
+        <span class="kpi-meta" id="kpiPendingCount">0 items remaining</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Paid This Month</span>
+        <strong class="kpi-value text-ok" id="kpiPaid">₹0</strong>
+        <span class="kpi-meta" id="kpiPaidCount">0 items settled</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Scheduler &amp; Storage</span>
+        <strong class="kpi-value kpi-small">In-Memory (No DB)</strong>
+        <span class="kpi-meta">3s SSE Push + Payment Link API</span>
+      </div>
+    </section>
+
+    <section class="controls-bar">
+      <div class="filter-tabs" id="filterTabs">
+        <button class="tab active" data-filter="ALL">All Reminders</button>
+        <button class="tab" data-filter="STAFF_SALARY">Staff Salaries</button>
+        <button class="tab" data-filter="UTILITY_BILL">Monthly Bills</button>
+        <button class="tab" data-filter="PENDING">Pending</button>
+        <button class="tab" data-filter="PAID">Paid</button>
+      </div>
+      <div class="quick-hint">
+        Click <strong>Notify (3s)</strong> on any card or the top bar — notification returns from backend within 3s with a direct Pay action.
+      </div>
+    </section>
+
+    <main class="reminders-grid" id="remindersGrid"></main>
+
+    <section class="inspector-panel">
+      <div class="inspector-header">
+        <div class="inspector-tabs" id="inspectorTabs">
+          <button class="tab active" data-panel="notifications">Notification Scheduler Log</button>
+          <button class="tab" data-panel="payments">Payment Links &amp; Ledger</button>
+          <button class="tab" data-panel="apilog">Live API Inspector</button>
+        </div>
+      </div>
+      <div class="inspector-body" id="inspectorBody"></div>
+    </section>
+  </div>
+
+  <!-- Live Incoming Notification Toast Stack -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <!-- CRUD Modal: Create / Edit Reminder -->
+  <div id="reminderModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="reminderModalTitle">Add Monthly Reminder</h2>
+        <button class="icon-close" data-close-modal="reminderModal">&times;</button>
+      </div>
+      <form id="reminderForm" class="modal-body">
+        <input type="hidden" id="remId" />
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="remCategory">Category *</label>
+            <select id="remCategory" required>
+              <option value="STAFF_SALARY">Staff Salary</option>
+              <option value="UTILITY_BILL">Monthly Utility / Rent Bill</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="remRole">Role / Utility Type *</label>
+            <input id="remRole" type="text" placeholder="e.g. Cook, Gardener, Internet" required />
+          </div>
+          <div class="form-group">
+            <label for="remTitle">Reminder Title *</label>
+            <input id="remTitle" type="text" placeholder="e.g. Cook Monthly Salary" required />
+          </div>
+          <div class="form-group">
+            <label for="remPayeeName">Payee / Provider Name *</label>
+            <input id="remPayeeName" type="text" placeholder="e.g. Ramesh Sharma" required />
+          </div>
+          <div class="form-group">
+            <label for="remAmount">Monthly Amount (INR) *</label>
+            <input id="remAmount" type="number" min="1" step="1" placeholder="12000" required />
+          </div>
+          <div class="form-group">
+            <label for="remDueDay">Due Day of Month (1–31) *</label>
+            <input id="remDueDay" type="number" min="1" max="31" placeholder="5" required />
+          </div>
+          <div class="form-group">
+            <label for="remUpi">Payee UPI ID</label>
+            <input id="remUpi" type="text" placeholder="name@upi" />
+          </div>
+          <div class="form-group">
+            <label for="remPhone">Payee Phone</label>
+            <input id="remPhone" type="text" placeholder="+91-9876543210" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="remNotes">Notes</label>
+          <input id="remNotes" type="text" placeholder="Optional details (account / apartment / shift)" />
+        </div>
+        <div id="reminderFormError" class="form-error hidden"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="reminderModal">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="saveReminderBtn">Save Reminder</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Multi-step Payment & Payment Link Modal -->
+  <div id="paymentModal" class="modal-backdrop hidden">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <div>
+          <h2 id="paymentModalTitle">Pay Monthly Due</h2>
+          <p class="modal-sub" id="paymentModalSub">Complete payment via Payment Intent &amp; Payment Link API</p>
+        </div>
+        <button class="icon-close" data-close-modal="paymentModal">&times;</button>
+      </div>
+
+      <div class="stepper">
+        <div class="step active" id="stepIndicator1"><span>1</span> Basic Details</div>
+        <div class="step-line"></div>
+        <div class="step" id="stepIndicator2"><span>2</span> Method &amp; Payment Link</div>
+        <div class="step-line"></div>
+        <div class="step" id="stepIndicator3"><span>3</span> Authorize &amp; Receipt</div>
+      </div>
+
+      <div class="modal-body">
+        <div id="paymentErrorBox" class="form-error hidden"></div>
+
+        <!-- Step 1: Review Basic Details -->
+        <div id="paymentStep1" class="payment-step">
+          <div class="summary-box" id="payStep1Summary"></div>
+          <div class="form-grid" style="margin-top: 14px;">
+            <div class="form-group">
+              <label for="payAmountInput">Amount to Pay (INR)</label>
+              <input id="payAmountInput" type="number" min="1" step="1" />
+            </div>
+            <div class="form-group">
+              <label for="payNoteInput">Payment Reference Note</label>
+              <input id="payNoteInput" type="text" placeholder="e.g. December Salary" />
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-ghost" data-close-modal="paymentModal">Cancel</button>
+            <button type="button" class="btn btn-primary" id="toStep2Btn">Continue to Payment Method →</button>
+          </div>
+        </div>
+
+        <!-- Step 2: Choose Payment Method & Generate Payment Intent + Payment Link -->
+        <div id="paymentStep2" class="payment-step hidden">
+          <div class="method-selector" id="methodSelector">
+            <label class="method-option active">
+              <input type="radio" name="payMethod" value="UPI" checked />
+              <div>
+                <strong>UPI Instant</strong>
+                <span>GPay / PhonePe / BHIM</span>
+              </div>
+            </label>
+            <label class="method-option">
+              <input type="radio" name="payMethod" value="BANK_TRANSFER" />
+              <div>
+                <strong>Bank Transfer</strong>
+                <span>IMPS / NEFT</span>
+              </div>
+            </label>
+            <label class="method-option">
+              <input type="radio" name="payMethod" value="CARD" />
+              <div>
+                <strong>Debit / Credit Card</strong>
+                <span>Visa / Mastercard / RuPay</span>
+              </div>
+            </label>
+          </div>
+
+          <div id="methodDetailsBox" class="form-grid" style="margin-top: 14px;">
+            <div class="form-group" id="upiFieldGroup">
+              <label for="payerUpiInput">Your UPI ID (use <code>fail@upi</code> to test error handling)</label>
+              <input id="payerUpiInput" type="text" value="household@okaxis" placeholder="yourname@okaxis" />
+            </div>
+            <div class="form-group hidden" id="bankFieldGroup">
+              <label for="accountLast4Input">Bank Account Last 4 Digits</label>
+              <input id="accountLast4Input" type="text" maxlength="4" value="8891" placeholder="8891" />
+            </div>
+            <div class="form-group hidden" id="cardFieldGroup">
+              <label for="cardLast4Input">Card Last 4 Digits</label>
+              <input id="cardLast4Input" type="text" maxlength="4" value="4242" placeholder="4242" />
+            </div>
+          </div>
+
+          <div class="api-preview-note">
+            Submitting creates a <code>PaymentIntent</code> + hosted <code>PaymentLink</code> (<code>/pay/lnk_...</code>) via <code>POST /api/payments/intents</code> with an <code>Idempotency-Key</code>.
+          </div>
+
+          <div class="modal-footer">
+            <button type="button" class="btn btn-ghost" id="backToStep1Btn">← Back</button>
+            <button type="button" class="btn btn-primary" id="createIntentBtn">Create Payment Link &amp; Proceed →</button>
+          </div>
+        </div>
+
+        <!-- Step 3: Authorize & Complete Payment (Last Step) + Payment Link + Final Receipt -->
+        <div id="paymentStep3" class="payment-step hidden">
+          <div id="checkoutAuthorizeView">
+            <div class="payment-link-card">
+              <div class="pl-header">
+                <span class="badge badge-info">HOSTED PAYMENT LINK READY</span>
+                <span class="mono-tag" id="step3IntentId">pi_...</span>
+              </div>
+              <p class="pl-desc">Share or open this Payment Link to complete checkout with basic details:</p>
+              <div class="pl-url-row">
+                <input id="paymentLinkUrlInput" type="text" readonly />
+                <button type="button" class="btn btn-ghost btn-sm" id="copyLinkBtn">Copy Link</button>
+                <a id="openLinkAnchor" class="btn btn-ghost btn-sm" target="_blank" rel="noopener">Open Tab</a>
+              </div>
+            </div>
+
+            <div class="summary-box" id="payStep3Summary" style="margin-top: 14px;"></div>
+
+            <div class="modal-footer">
+              <button type="button" class="btn btn-ghost" id="simulateDeclineBtn">Simulate Bank Decline</button>
+              <button type="button" class="btn btn-success" id="confirmPaymentBtn">Authorize &amp; Pay Now ✓</button>
+            </div>
+          </div>
+
+          <div id="checkoutReceiptView" class="hidden">
+            <div class="receipt-banner">
+              <div class="receipt-check">✓</div>
+              <h3>Payment Completed Successfully</h3>
+              <p id="receiptSubtitle">Reminder marked as PAID for this month.</p>
+            </div>
+            <div class="summary-box" id="receiptDetailsBox"></div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-primary" data-close-modal="paymentModal">Done</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

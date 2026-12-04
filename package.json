@@ -1,0 +1,13 @@
+{
+  "name": "doppel-now-reminders",
+  "version": "1.0.0",
+  "description": "Monthly Staff Salaries & Bills Reminder System with 3s Notification Scheduler and Payment API Flow",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test tests/api.test.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
